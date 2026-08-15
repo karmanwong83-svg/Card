@@ -1,0 +1,707 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Happy Birthday JY!</title>
+  <!-- Google Fonts: Poppins -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;600;700&display=swap" rel="stylesheet">
+
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      user-select: none;
+    }
+    body {
+      background: radial-gradient(circle at center, #1b0d06 0%, #080302 60%, #000000 100%);
+      color: #f7e6d0;
+      font-family: 'Poppins', sans-serif;
+      overflow: hidden;
+      width: 100vw;
+      height: 100vh;
+    }
+    #webgl-canvas {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      z-index: 1;
+    }
+    /* UI Overlay */
+    .ui-container {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      z-index: 10;
+      pointer-events: none;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      padding: 30px;
+    }
+    .header {
+      backdrop-filter: blur(10px);
+      background: rgba(25, 12, 6, 0.4);
+      border: 1px solid rgba(255, 170, 70, 0.2);
+      border-radius: 16px;
+      padding: 16px 24px;
+      max-width: 420px;
+      box-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.37);
+    }
+    .header h1 {
+      font-size: 1.4rem;
+      font-weight: 600;
+      letter-spacing: 0.5px;
+      color: #ffdaaa;
+      margin-bottom: 4px;
+      text-shadow: 0 0 12px rgba(255, 180, 80, 0.4);
+    }
+    .header p {
+      font-size: 0.85rem;
+      font-weight: 300;
+      color: #d1b8a5;
+      line-height: 1.4;
+    }
+    /* Status Badge & Webcam preview */
+    .tracking-box {
+      position: absolute;
+      bottom: 30px;
+      right: 30px;
+      display: flex;
+      flex-direction: column;
+      align-items: flex-end;
+      gap: 10px;
+    }
+    .cam-preview-wrap {
+      width: 130px;
+      height: 98px;
+      border-radius: 12px;
+      overflow: hidden;
+      border: 1px solid rgba(255, 180, 100, 0.3);
+      box-shadow: 0 0 20px rgba(0,0,0,0.6);
+      background: #000;
+      transform: scaleX(-1);
+    }
+    #input_video {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+    .status-badge {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      background: rgba(20, 10, 5, 0.6);
+      border: 1px solid rgba(255, 180, 100, 0.2);
+      border-radius: 20px;
+      padding: 6px 14px;
+      font-size: 0.75rem;
+      backdrop-filter: blur(8px);
+    }
+    .dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: #888;
+      transition: background 0.3s;
+    }
+    .dot.active {
+      background: #25d366;
+      box-shadow: 0 0 8px #25d366;
+    }
+    /* Cinematic Vignette Overlay */
+    .cinematic-vignette {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+      z-index: 5;
+      background: radial-gradient(circle, transparent 55%, rgba(10, 3, 1, 0.85) 100%);
+      mix-blend-mode: multiply;
+    }
+  </style>
+
+  <!-- Import Three.js & Controls -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+  <!-- MediaPipe Camera Utils & Hands -->
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
+</head>
+<body>
+
+  <div class="cinematic-vignette"></div>
+  <canvas id="webgl-canvas"></canvas>
+
+  <div class="ui-container">
+    <div class="header">
+      <h1>Interactive Birthday Card</h1>
+      <p>Show open hand 🖐️ to reveal the card & play music. Make a fist ✊ to close. Drag mouse to rotate view.</p>
+    </div>
+
+    <div class="tracking-box">
+      <div class="cam-preview-wrap">
+        <video id="input_video" playsinline></video>
+      </div>
+      <div class="status-badge">
+        <div class="dot" id="hand-indicator"></div>
+        <span id="hand-status">Searching for hand...</span>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    /* =========================================================================
+       1. SYNTHESIZED WEB AUDIO (Happy Birthday Melody)
+       ========================================================================= */
+    class BirthdayAudioPlayer {
+      constructor() {
+        this.ctx = null;
+        this.isPlaying = false;
+        this.timeouts = [];
+        this.notes = {
+          'C4': 261.63, 'D4': 293.66, 'E4': 329.63, 'F4': 349.23, 'G4': 392.00,
+          'A4': 440.00, 'B4': 493.88, 'C5': 523.25, 'D5': 587.33, 'E5': 659.25, 'F5': 698.46
+        };
+        // Melody: [Note, duration in beats]
+        this.score = [
+          ['G4', 0.75], ['G4', 0.25], ['A4', 1.0], ['G4', 1.0], ['C5', 1.0], ['B4', 2.0],
+          ['G4', 0.75], ['G4', 0.25], ['A4', 1.0], ['G4', 1.0], ['D5', 1.0], ['C5', 2.0],
+          ['G4', 0.75], ['G4', 0.25], ['G5', 1.0], ['E5', 1.0], ['C5', 1.0], ['B4', 1.0], ['A4', 1.5],
+          ['F5', 0.75], ['F5', 0.25], ['E5', 1.0], ['C5', 1.0], ['D5', 1.0], ['C5', 2.5]
+        ];
+      }
+
+      init() {
+        if (!this.ctx) {
+          const AudioContext = window.AudioContext || window.webkitAudioContext;
+          this.ctx = new AudioContext();
+        }
+        if (this.ctx.state === 'suspended') {
+          this.ctx.resume();
+        }
+      }
+
+      playTone(freq, duration) {
+        if (!this.ctx) return;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+
+        osc.type = 'triangle'; // Warm acoustic music box timbre
+        osc.frequency.setValueAtTime(freq, this.ctx.currentTime);
+
+        gain.gain.setValueAtTime(0.001, this.ctx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.28, this.ctx.currentTime + 0.04);
+        gain.gain.exponentialRampToValueAtTime(0.0001, this.ctx.currentTime + duration);
+
+        osc.connect(gain);
+        gain.connect(this.ctx.destination);
+
+        osc.start();
+        osc.stop(this.ctx.currentTime + duration);
+      }
+
+      play() {
+        this.init();
+        if (this.isPlaying) return;
+        this.isPlaying = true;
+        let tempo = 380; // ms per beat
+        let currentTime = 0;
+
+        this.score.forEach(([note, beats]) => {
+          let duration = beats * tempo;
+          let timer = setTimeout(() => {
+            if (this.notes[note]) {
+              this.playTone(this.notes[note], (beats * tempo) / 1000 * 1.2);
+            }
+          }, currentTime);
+          this.timeouts.push(timer);
+          currentTime += duration;
+        });
+
+        // Loop after melody completes
+        let loopTimer = setTimeout(() => {
+          this.isPlaying = false;
+          this.play();
+        }, currentTime + 1000);
+        this.timeouts.push(loopTimer);
+      }
+
+      stop() {
+        this.timeouts.forEach(t => clearTimeout(t));
+        this.timeouts = [];
+        this.isPlaying = false;
+      }
+    }
+    const audioPlayer = new BirthdayAudioPlayer();
+
+    /* =========================================================================
+       2. THREE.JS SCENE SETUP & CANDLELIGHT CINEMATICS
+       ========================================================================= */
+    const canvas = document.getElementById('webgl-canvas');
+    const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.2;
+
+    const scene = new THREE.Scene();
+    scene.fog = new THREE.FogExp2(0x120804, 0.035);
+
+    const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 100);
+    camera.position.set(0, 2, 7.5);
+
+    const controls = new THREE.OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.05;
+    controls.maxPolarAngle = Math.PI / 2 + 0.1;
+    controls.minDistance = 3.5;
+    controls.maxDistance = 12;
+
+    // Ambient warm tone
+    const ambientLight = new THREE.AmbientLight(0x402015, 1.2);
+    scene.add(ambientLight);
+
+    // Warm flickering point light (Candlelight)
+    const candleLight = new THREE.PointLight(0xffaa44, 4, 15, 1.5);
+    candleLight.position.set(0, 1.5, 2.5);
+    candleLight.castShadow = true;
+    candleLight.shadow.mapSize.width = 1024;
+    candleLight.shadow.mapSize.height = 1024;
+    scene.add(candleLight);
+
+    // Soft rim light for cinematic contrast
+    const rimLight = new THREE.DirectionalLight(0xff6030, 1.0);
+    rimLight.position.set(0, 5, -4);
+    scene.add(rimLight);
+
+    /* =========================================================================
+       3. TEXTURE CREATION WITH CANVAS
+       ========================================================================= */
+    function createCoverTexture() {
+      const cvs = document.createElement('canvas');
+      cvs.width = 1024;
+      cvs.height = 1400;
+      const ctx = cvs.getContext('2d');
+
+      // Card Face Background (Warm Cream/Pastel Peach)
+      const grad = ctx.createLinearGradient(0, 0, 1024, 1400);
+      grad.addColorStop(0, '#fff4e6');
+      grad.addColorStop(1, '#ffe3cb');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, 1024, 1400);
+
+      // Gold Foil Border
+      ctx.strokeStyle = '#dfa450';
+      ctx.lineWidth = 14;
+      ctx.strokeRect(40, 40, 944, 1320);
+      ctx.strokeStyle = 'rgba(223, 164, 80, 0.4)';
+      ctx.lineWidth = 4;
+      ctx.strokeRect(60, 60, 904, 1280);
+
+      // Cute Cake Illustration
+      ctx.save();
+      ctx.translate(512, 780);
+
+      // Plate
+      ctx.fillStyle = '#f0ebe1';
+      ctx.beginPath();
+      ctx.ellipse(0, 200, 240, 45, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#d6cbba';
+      ctx.lineWidth = 6;
+      ctx.stroke();
+
+      // Bottom Layer (Pastel Pink)
+      ctx.fillStyle = '#ff9ebb';
+      roundRect(ctx, -170, 40, 340, 140, 20);
+      ctx.fill();
+      // Frosting drips bottom
+      ctx.fillStyle = '#ffffff';
+      roundRect(ctx, -175, 30, 350, 40, 15);
+      ctx.fill();
+
+      // Top Layer (Pastel Mint)
+      ctx.fillStyle = '#a0e7e5';
+      roundRect(ctx, -120, -70, 240, 110, 18);
+      ctx.fill();
+      // Frosting top
+      ctx.fillStyle = '#ffffff';
+      roundRect(ctx, -125, -80, 250, 35, 15);
+      ctx.fill();
+
+      // Candles
+      const candleColors = ['#ff6b6b', '#ffd166', '#48dbfb'];
+      [-60, 0, 60].forEach((x, i) => {
+        // Stick
+        ctx.fillStyle = candleColors[i];
+        roundRect(ctx, x - 8, -150, 16, 75, 6);
+        ctx.fill();
+        // Flame
+        ctx.fillStyle = '#ff9f1a';
+        ctx.beginPath();
+        ctx.ellipse(x, -170, 10, 18, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#fff275';
+        ctx.beginPath();
+        ctx.ellipse(x, -168, 5, 10, 0, 0, Math.PI * 2);
+        ctx.fill();
+      });
+
+      // Confetti & sprinkles
+      const colors = ['#ff4757', '#2ed573', '#ffa502', '#1e90ff', '#ff6b81'];
+      for (let i = 0; i < 40; i++) {
+        ctx.fillStyle = colors[i % colors.length];
+        ctx.beginPath();
+        ctx.arc((Math.random() - 0.5) * 500, (Math.random() - 0.5) * 600, 7 + Math.random() * 5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+
+      // Cover Header Text
+      ctx.fillStyle = '#3d2314';
+      ctx.font = '700 70px Poppins';
+      ctx.textAlign = 'center';
+      ctx.fillText("FOR SOMEONE SPECIAL", 512, 230);
+
+      ctx.fillStyle = '#c85a32';
+      ctx.font = '600 42px Poppins';
+      ctx.fillText("✨ A Wonderful Celebration ✨", 512, 310);
+
+      return new THREE.CanvasTexture(cvs);
+    }
+
+    function createInsideTexture() {
+      const cvs = document.createElement('canvas');
+      cvs.width = 1024;
+      cvs.height = 1400;
+      const ctx = cvs.getContext('2d');
+
+      // Inner Page Background
+      ctx.fillStyle = '#fffdf9';
+      ctx.fillRect(0, 0, 1024, 1400);
+
+      // Inner Frame
+      ctx.strokeStyle = '#ecd7ba';
+      ctx.lineWidth = 8;
+      ctx.strokeRect(50, 50, 924, 1300);
+
+      // Main Greetings
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#c44536';
+      ctx.font = '700 72px Poppins';
+      ctx.fillText("Dear JY,", 512, 260);
+
+      ctx.fillStyle = '#e07a5f';
+      ctx.font = '600 58px Poppins';
+      ctx.fillText("HAPPY BIRTHDAY!", 512, 360);
+
+      // Heartfelt Messages
+      ctx.fillStyle = '#4a3b32';
+      ctx.font = '400 34px Poppins';
+      const lines = [
+        "May your day be filled with warm smiles,",
+        "boundless joy, and sweet moments.",
+        "",
+        "Wishing you another incredible year full of",
+        "exciting adventures, great health,",
+        "and dreams coming true!",
+        "",
+        "Keep shining bright every single day. ✨",
+        "",
+        "With lots of love & best wishes ❤️"
+      ];
+      lines.forEach((line, idx) => {
+        ctx.fillText(line, 512, 530 + idx * 56);
+      });
+
+      return new THREE.CanvasTexture(cvs);
+    }
+
+    function roundRect(ctx, x, y, width, height, radius) {
+      ctx.beginPath();
+      ctx.moveTo(x + radius, y);
+      ctx.lineTo(x + width - radius, y);
+      ctx.quadraticCurveTo(x + width, y, x + width, y + radius);
+      ctx.lineTo(x + width, y + height - radius);
+      ctx.quadraticCurveTo(x + width, y + height, x + width - radius, y + height);
+      ctx.lineTo(x + radius, y + height);
+      ctx.quadraticCurveTo(x, y + height, x, y + height - radius);
+      ctx.lineTo(x, y + radius);
+      ctx.quadraticCurveTo(x, y, x + radius, y);
+      ctx.closePath();
+    }
+
+    /* =========================================================================
+       4. CONSTRUCT 3D CARD (Upward Flap Architecture)
+       ========================================================================= */
+    const cardGroup = new THREE.Group();
+    scene.add(cardGroup);
+
+    const cardWidth = 3.2;
+    const cardHeight = 4.4;
+    const cardThickness = 0.03;
+
+    // Bottom Base Page (Stationary)
+    const baseMat = new THREE.MeshStandardMaterial({
+      map: createInsideTexture(),
+      roughness: 0.5,
+      metalness: 0.05
+    });
+    const backCoverMat = new THREE.MeshStandardMaterial({ color: 0xead5c3, roughness: 0.6 });
+    const baseGeometry = new THREE.BoxGeometry(cardWidth, cardHeight, cardThickness);
+    
+    // Multi-material for base
+    const baseMaterials = [
+      backCoverMat, backCoverMat, backCoverMat, backCoverMat,
+      baseMat, // Front of base
+      backCoverMat // Back of base
+    ];
+    const baseMesh = new THREE.Mesh(baseGeometry, baseMaterials);
+    baseMesh.position.set(0, -cardHeight / 2, 0);
+    baseMesh.castShadow = true;
+    baseMesh.receiveShadow = true;
+
+    // Top Cover Page & Hinge
+    const coverHinge = new THREE.Group();
+    coverHinge.position.set(0, 0, cardThickness / 2); // Pivot at the top edge of base
+
+    const frontCoverTexture = createCoverTexture();
+    const innerTopMat = new THREE.MeshStandardMaterial({ color: 0xfffaea, roughness: 0.5 });
+    const outerCoverMat = new THREE.MeshStandardMaterial({
+      map: frontCoverTexture,
+      roughness: 0.4,
+      metalness: 0.1
+    });
+
+    const coverMaterials = [
+      backCoverMat, backCoverMat, backCoverMat, backCoverMat,
+      outerCoverMat, // Front surface of cover
+      innerTopMat   // Inner surface
+    ];
+    const coverMesh = new THREE.Mesh(new THREE.BoxGeometry(cardWidth, cardHeight, cardThickness), coverMaterials);
+    coverMesh.position.set(0, -cardHeight / 2, 0); // Align center downwards relative to hinge
+    coverMesh.castShadow = true;
+    coverHinge.add(coverMesh);
+
+    cardGroup.add(baseMesh);
+    cardGroup.add(coverHinge);
+    cardGroup.position.set(0, 1.2, 0);
+
+    /* =========================================================================
+       5. FLYING HEART CONFETTI & RIBBON PARTICLES
+       ========================================================================= */
+    const particleCount = 140;
+    const ribbonGroup = new THREE.Group();
+    scene.add(ribbonGroup);
+
+    // Heart Shape
+    const heartShape = new THREE.Shape();
+    heartShape.moveTo(0, 0);
+    heartShape.bezierCurveTo(0, -0.05, -0.1, -0.15, -0.2, -0.15);
+    heartShape.bezierCurveTo(-0.35, -0.15, -0.35, 0.05, -0.35, 0.05);
+    heartShape.bezierCurveTo(-0.35, 0.2, -0.2, 0.35, 0, 0.5);
+    heartShape.bezierCurveTo(0.2, 0.35, 0.35, 0.2, 0.35, 0.05);
+    heartShape.bezierCurveTo(0.35, 0.05, 0.35, -0.15, 0.2, -0.15);
+    heartShape.bezierCurveTo(0.1, -0.15, 0, -0.05, 0, 0);
+
+    const heartGeo = new THREE.ShapeGeometry(heartShape);
+    const particleColors = [0xff4757, 0xff6b81, 0xffa502, 0x2ed573, 0x1e90ff, 0xffcccc, 0xfeca57];
+    const particles = [];
+
+    for (let i = 0; i < particleCount; i++) {
+      const mat = new THREE.MeshBasicMaterial({
+        color: particleColors[i % particleColors.length],
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: 0
+      });
+      const p = new THREE.Mesh(heartGeo, mat);
+      p.scale.set(0.25, 0.25, 0.25);
+      p.visible = false;
+      ribbonGroup.add(p);
+
+      particles.push({
+        mesh: p,
+        velocity: new THREE.Vector3(),
+        rotSpeed: new THREE.Vector3(),
+        active: false,
+        life: 0
+      });
+    }
+
+    function burstRibbons() {
+      particles.forEach((p) => {
+        p.mesh.visible = true;
+        p.mesh.position.set(
+          (Math.random() - 0.5) * 1.5,
+          0 + (Math.random() - 0.5) * 0.5,
+          0.2 + Math.random() * 0.4
+        );
+        p.velocity.set(
+          (Math.random() - 0.5) * 3.5,
+          Math.random() * 4.2 + 2.0,
+          Math.random() * 3.5 + 0.5
+        );
+        p.rotSpeed.set(
+          Math.random() * 0.15,
+          Math.random() * 0.15,
+          Math.random() * 0.15
+        );
+        p.mesh.material.opacity = 1.0;
+        p.active = true;
+        p.life = 1.0;
+      });
+    }
+
+    function resetRibbons() {
+      particles.forEach((p) => {
+        p.active = false;
+        p.mesh.visible = false;
+        p.mesh.material.opacity = 0;
+      });
+    }
+
+    /* =========================================================================
+       6. MEDIAPIPE HAND TRACKING & LOGIC
+       ========================================================================= */
+    let targetOpenProgress = 0.0; // 0 = closed, 1 = open
+    let currentOpenProgress = 0.0;
+    let hasTriggeredOpen = false;
+
+    const videoElement = document.getElementById('input_video');
+    const indicator = document.getElementById('hand-indicator');
+    const statusText = document.getElementById('hand-status');
+
+    function isHandOpen(landmarks) {
+      // Compare tip distance from wrist vs pip (knuckle) distance from wrist
+      const wrist = landmarks[0];
+      const fingerTips = [8, 12, 16, 20];
+      const fingerPips = [6, 10, 14, 18];
+
+      let extendedFingers = 0;
+      for (let i = 0; i < 4; i++) {
+        const tip = landmarks[fingerTips[i]];
+        const pip = landmarks[fingerPips[i]];
+        const distTip = Math.hypot(tip.x - wrist.x, tip.y - wrist.y);
+        const distPip = Math.hypot(pip.x - wrist.x, pip.y - wrist.y);
+        if (distTip > distPip * 1.15) {
+          extendedFingers++;
+        }
+      }
+      return extendedFingers >= 3;
+    }
+
+    function onResults(results) {
+      if (results.multiHandLandmarks && results.multiHandLandmarks.length > 0) {
+        indicator.classList.add('active');
+        const landmarks = results.multiHandLandmarks[0];
+        const open = isHandOpen(landmarks);
+
+        if (open) {
+          statusText.innerText = "Hand: Open 🖐️";
+          targetOpenProgress = 1.0;
+          if (!hasTriggeredOpen) {
+            hasTriggeredOpen = true;
+            burstRibbons();
+            audioPlayer.play();
+          }
+        } else {
+          statusText.innerText = "Hand: Closed ✊";
+          targetOpenProgress = 0.0;
+          if (hasTriggeredOpen) {
+            hasTriggeredOpen = false;
+            audioPlayer.stop();
+          }
+        }
+      } else {
+        indicator.classList.remove('active');
+        statusText.innerText = "Searching for hand...";
+      }
+    }
+
+    const hands = new Hands({
+      locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`
+    });
+    hands.setOptions({
+      maxNumHands: 1,
+      modelComplexity: 1,
+      minDetectionConfidence: 0.65,
+      minTrackingConfidence: 0.65
+    });
+    hands.onResults(onResults);
+
+    const cam = new Camera(videoElement, {
+      onFrame: async () => {
+        await hands.send({ image: videoElement });
+      },
+      width: 320,
+      height: 240
+    });
+    cam.start();
+
+    /* =========================================================================
+       7. ANIMATION RENDER LOOP
+       ========================================================================= */
+    const clock = new THREE.Clock();
+
+    function animate() {
+      requestAnimationFrame(animate);
+      const delta = clock.getDelta();
+      const elapsed = clock.getElapsedTime();
+
+      // Smooth Hinge Rotation Transition (Ease)
+      currentOpenProgress += (targetOpenProgress - currentOpenProgress) * 5.0 * delta;
+      
+      // Hinge rotates upwards along X-axis from 0 to approx 175 degrees
+      const openAngle = currentOpenProgress * (Math.PI * 0.96);
+      coverHinge.rotation.x = openAngle;
+
+      // Candle light flickering & subtle movement
+      candleLight.intensity = 3.6 + Math.sin(elapsed * 7.5) * 0.35 + Math.cos(elapsed * 13.0) * 0.2;
+      candleLight.position.x = Math.sin(elapsed * 1.5) * 0.3;
+      candleLight.position.y = 1.5 + Math.sin(elapsed * 3.0) * 0.08;
+
+      // Update Ribbon Particles
+      particles.forEach(p => {
+        if (p.active) {
+          p.mesh.position.addScaledVector(p.velocity, delta);
+          p.velocity.y -= 3.8 * delta; // Gravity
+          p.mesh.rotation.x += p.rotSpeed.x;
+          p.mesh.rotation.y += p.rotSpeed.y;
+          p.mesh.rotation.z += p.rotSpeed.z;
+
+          p.life -= delta * 0.35;
+          p.mesh.material.opacity = Math.max(0, p.life);
+          if (p.life <= 0) {
+            p.active = false;
+            p.mesh.visible = false;
+          }
+        }
+      });
+
+      controls.update();
+      renderer.render(scene, camera);
+    }
+
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    animate();
+  </script>
+</body>
+</html>
